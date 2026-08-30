@@ -20,25 +20,99 @@ This engineering document presents the technical audit, security hardening, and 
 
 ---
 
-### 2. System Architecture & Authentication Workflow
+### 2. System Architecture & Visual Flow Diagram
 
-- **Step 1:** User enters application URL.
-- **Step 2:** Vue Router intercepts target path and checks route metadata (`requiresAuth` / `requiresGuest`).
-- **Step 3 (Protected Route):** Checks Pinia store authentication state.
-  - If authenticated: Renders **Dashboard View**.
-  - If unauthenticated: Redirects to **/login**.
-- **Step 4 (Guest Route):** Checks Pinia store authentication state.
-  - If authenticated: Redirects to **/dashboard**.
-  - If unauthenticated: Renders **Auth View** (`Login` / `Register`).
+```mermaid
+graph TD
+    A[User Navigates to Application] --> B{Vue Router Guard Check}
+    B -->|meta: requiresAuth| C{Is Authenticated? Check Pinia}
+    B -->|meta: requiresGuest| D{Is Authenticated? Check Pinia}
 
+    C -->|Yes| E[Mount DashboardView]
+    C -->|No| F[Redirect to /login]
+
+    D -->|Yes| G[Redirect to /dashboard]
+    D -->|No| H[Mount Auth View]
+
+```
 ---
 
-### 3. Deep-Dive Design Decisions & Justifications
+### 3. Code Implementation Examples & Technical Decisions
 
-- **State Management Architecture (Pinia Setup Stores):** Pinia is the standard state management library for modern Vue 3 applications. Implementing the Setup Store Syntax (`defineStore('auth', () => { ... })`) aligns directly with Vue 3 Composition API idioms (`ref`, `computed`). State persistence is ensured by reading existing local storage tokens directly upon store initialization using a safe JSON parsing wrapper.
-- **Navigation & Security Architecture:** Target application routes are tagged with explicit metadata flags (`meta: { requiresAuth: true }` or `meta: { requiresGuest: true }`). Route transitions are strictly intercepted prior to component mounting, and protected views execute an inline `onMounted()` verification check.
-- **Client-Side Input Validation & Error Management:** Registration handlers strip unnecessary client-side verification fields (such as `confirmPassword`) prior to dispatching network payloads. Validation error messages dynamically bind to field components, providing visual error states without triggering page refreshes.
+## A. State Management & Defensive Storage (useAuthStore.ts)
 
+Pinia is utilized with the Setup Store syntax (defineStore). Data initialization is wrapped inside a defensive safeJsonParse helper to prevent runtime crashes from corrupted localStorage entries:
+
+```
+// Defensive LocalStorage JSON parsing helper
+const safeJsonParse = <T>(key: string, fallback: T): T => {
+try {
+const item = localStorage.getItem(key);
+return item ? (JSON.parse(item) as T) : fallback;
+} catch (error) {
+console.error(`Error reading ${key} from localStorage:`, error);
+return fallback;
+}
+};
+```
+
+## B. Component Reactivity Protection & Token Masking (DashboardView.vue)
+
+Direct destructuring of Pinia stores causes properties to lose reactivity. This is resolved by applying storeToRefs. Sensitive tokens are masked using Vue computed() properties before rendering:
+
+```
+// Preserving reactivity and masking sensitive credentials
+import { storeToRefs } from 'pinia';
+import { computed } from 'vue';
+import { useAuthStore } from '../stores/useAuthStore';
+
+const authStore = useAuthStore();
+const { user, token } = storeToRefs(authStore);
+
+// Masked token computed property for UI display
+const maskedToken = computed(() => {
+if (!token.value) return 'No token present';
+return `${token.value.slice(0, 6)}...${token.value.slice(-4)}`;
+});
+```
+
+## C. Lifecycle Route Guard Enforcement (DashboardView.vue)
+
+Component-level lifecycle hooks ensure unauthenticated users cannot mount or view protected state templates if store state changes dynamically:
+
+```
+// Component mount authentication verification
+import { onMounted } from 'vue';
+import { useRouter } from 'vue-router';
+
+const router = useRouter();
+
+onMounted(() => {
+authStore.clearError();
+if (!authStore.isAuthenticated) {
+router.push('/login');
+}
+});
+```
+
+## D. Accessibility & Form Hardening (LoginView.vue & RegisterView.vue)
+
+Form controls comply with WCAG accessibility standards by linking labels directly to inputs and providing browser autocomplete hints:
+
+```
+<!-- Accessible Form Input with Disabled Binding -->
+
+<label for="login-email" class="block text-sm font-medium">Email Address</label>
+<input
+  id="login-email"
+  name="email"
+  type="email"
+  autocomplete="username"
+  :disabled="isLoading"
+  v-model="form.email"
+  class="w-full px-3 py-2 border rounded-md"
+/>
+```
 ---
 
 ### 4. Identified Bugs & Bug Tracking Matrix
@@ -70,7 +144,27 @@ This engineering document presents the technical audit, security hardening, and 
 
 ---
 
-### 6. Submission Checklist & Package Artifacts
+---
+### 6. Project Setup
+```
+## Install Dependencies:
+
+Bash
+npm install
+
+## Run Development Server:
+
+Bash
+npm run dev
+
+## Build for Production:
+
+Bash
+npm run build
+```
+---
+
+### 7. Submission Checklist & Package Artifacts
 
 | Deliverable Requirement     | File Location / Artifact                                 | Status                |
 | :-------------------------- | :------------------------------------------------------- | :-------------------- |
